@@ -30,6 +30,7 @@
     of where you launched it. Accept the UAC prompt. Pass -NoElevate to suppress auto-elevation.
   - Requires an internet connection and (for device flow) the GitHub CLI.
   - Downloads into %LOCALAPPDATA%\Bascline by default (override with -OutDir).
+  - Pass -SignOut to sign out of the GitHub CLI once the download finishes.
 #>
 
 [CmdletBinding()]
@@ -47,7 +48,10 @@ param(
     # Only override this if you host the bootstrap somewhere other than this repo.
     [string]$SourceUrl = 'https://raw.githubusercontent.com/Kinsman4249/bascline-bootstrap/main/bootstrap.ps1',
     # Skip the automatic admin elevation (e.g. when you are already elevated or want to stay a user).
-    [switch]$NoElevate
+    [switch]$NoElevate,
+    # Sign out of the GitHub CLI (device-flow login) once the scripts are downloaded. Use this
+    # when you authenticated just for the bootstrap and want the machine left signed out.
+    [switch]$SignOut
 )
 
 $ErrorActionPreference = 'Stop'
@@ -169,6 +173,21 @@ foreach ($t in $targets) {
 
 Write-Host ''
 if ($downloaded -eq 0) { Write-Error 'Nothing was downloaded. Re-check auth and repo access.' }
+
+# Optionally sign back out of the GitHub CLI if the user only authenticated for the bootstrap.
+if ($SignOut -and $gh -and -not $Token) {
+    Write-Host 'Signing out of GitHub CLI...' -ForegroundColor Cyan
+    try {
+        & $ghPath auth logout --hostname github.com --yes *> $null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host '  signed out of GitHub CLI.' -ForegroundColor Green
+        } else {
+            Write-Warning "  gh auth logout returned exit code $LASTEXITCODE."
+        }
+    } catch {
+        Write-Warning "  could not sign out: $($_.Exception.Message)"
+    }
+}
 
 Write-Host "Downloaded $downloaded script(s). Run the hardener from an ELEVATED prompt:" -ForegroundColor Cyan
 Write-Host ("  powershell -ExecutionPolicy Bypass -File `"{0}`"" -f (Join-Path $OutDir 'Harden-Windows.ps1')) -ForegroundColor Yellow
