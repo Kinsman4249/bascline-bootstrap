@@ -5,7 +5,8 @@
   and its helpers from a single iex command.
 
   By default scripts are written to %LOCALAPPDATA%\Bascline (safe to run from an admin prompt
-  or System32). Pass -OutDir to choose a different folder.
+  or System32). Pass -OutDir to choose a different folder. After downloading, Harden-Windows.ps1
+  is launched automatically (elevated) and the GitHub CLI sign-in is cleaned up.
 
   Bootstrap pulls the whole script set - not just the main hardening script - so the helper
   scripts (TelemetryGuard, Install-Updates, Undo-Hardening) land too.
@@ -30,7 +31,8 @@
     of where you launched it. Accept the UAC prompt. Pass -NoElevate to suppress auto-elevation.
   - Requires an internet connection and (for device flow) the GitHub CLI.
   - Downloads into %LOCALAPPDATA%\Bascline by default (override with -OutDir).
-  - Pass -SignOut to sign out of the GitHub CLI once the download finishes.
+  - Signs you out of the GitHub CLI when done (pass -NoSignOut to stay signed in).
+  - Launches Harden-Windows.ps1 automatically (elevated) after the download.
 #>
 
 [CmdletBinding()]
@@ -49,9 +51,9 @@ param(
     [string]$SourceUrl = 'https://raw.githubusercontent.com/Kinsman4249/bascline-bootstrap/main/bootstrap.ps1',
     # Skip the automatic admin elevation (e.g. when you are already elevated or want to stay a user).
     [switch]$NoElevate,
-    # Sign out of the GitHub CLI (device-flow login) once the scripts are downloaded. Use this
-    # when you authenticated just for the bootstrap and want the machine left signed out.
-    [switch]$SignOut
+    # Keep the GitHub CLI signed in after the download. By default the bootstrap signs you back
+    # out once it is done (it only authenticated for the bootstrap).
+    [switch]$NoSignOut
 )
 
 $ErrorActionPreference = 'Stop'
@@ -174,8 +176,8 @@ foreach ($t in $targets) {
 Write-Host ''
 if ($downloaded -eq 0) { Write-Error 'Nothing was downloaded. Re-check auth and repo access.' }
 
-# Optionally sign back out of the GitHub CLI if the user only authenticated for the bootstrap.
-if ($SignOut -and $gh -and -not $Token) {
+# Sign back out of the GitHub CLI by default: the bootstrap only authenticated to fetch the scripts.
+if (-not $NoSignOut -and $gh -and -not $Token) {
     Write-Host 'Signing out of GitHub CLI...' -ForegroundColor Cyan
     try {
         & $ghPath auth logout --hostname github.com --yes *> $null
@@ -189,8 +191,26 @@ if ($SignOut -and $gh -and -not $Token) {
     }
 }
 
-Write-Host "Downloaded $downloaded script(s). Run the hardener from an ELEVATED prompt:" -ForegroundColor Cyan
-Write-Host ("  powershell -ExecutionPolicy Bypass -File `"{0}`"" -f (Join-Path $OutDir 'Harden-Windows.ps1')) -ForegroundColor Yellow
+Write-Host "Downloaded $downloaded script(s) to $OutDir" -ForegroundColor Cyan
+
+# Kick off the hardener automatically (it requires admin, so launch it elevated).
+$hardener = Join-Path $OutDir 'Harden-Windows.ps1'
+if (Test-Path $hardener) {
+    Write-Host 'Launching Harden-Windows.ps1 (elevated)...' -ForegroundColor Cyan
+    try {
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @(
+            '-NoExit',
+            '-ExecutionPolicy', 'Bypass',
+            '-File', "`"$hardener`""
+        )
+    } catch {
+        Write-Warning "  could not launch Harden-Windows.ps1: $($_.Exception.Message)"
+    }
+} else {
+    Write-Host ("  Harden-Windows.ps1 not found at: {0}" -f $hardener) -ForegroundColor Yellow
+    Write-Host ("  run it manually from an ELEVATED prompt: powershell -ExecutionPolicy Bypass -File `"{0}`"" -f $hardener) -ForegroundColor Yellow
+}
+
 Write-Host '  ...and undo with:'
 Write-Host ("  powershell -ExecutionPolicy Bypass -File `"{0}`"" -f (Join-Path $OutDir 'Undo-Hardening.ps1')) -ForegroundColor Yellow
 Write-Host ''
