@@ -83,6 +83,47 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# ---------------------------------------------------------------- failsafe cleanup
+# If this bootstrap is interrupted (Ctrl+C / engine exit) or dies before it hands off to a
+# launched pass, remove the downloaded scripts so nothing is left on disk. The settings BACKUP
+# (HardenBackup.json + the .pol/.inf policy exports) is deliberately PRESERVED - it is what makes
+# Undo-Hardening.ps1 able to revert a previous hardening run, and must never be deleted by a
+# cleanup. Only once a hardening/undo pass has been launched with -RunOnce does that pass own the
+# folder (it self-deletes the scripts while keeping the backup).
+$script:OutDir = ''
+$script:HandoffComplete = $false
+
+# Files that must survive cleanup: the recovery/settings backup that Undo-Hardening.ps1 needs to
+# revert a previous hardening run (HardenBackup.json + the .pol/.inf policy exports). Everything
+# else - the downloaded scripts, any partial download, and runtime helpers like BasclineHidden.vbs
+# (a transient VBS launcher that Harden-Section6 regenerates each run) - is removed.
+$script:BackupFiles = @('HardenBackup*.json','SecPolBackup.inf','AuditPolBackup.pol')
+
+function Remove-BasclineScripts {
+    # Removes downloaded scripts + transient files, but never the settings backup. Safe to call
+    # any number of times and on a partial download (missing items are simply skipped).
+    if (-not $script:OutDir -or -not (Test-Path $script:OutDir)) { return }
+    try {
+        Get-ChildItem -LiteralPath $script:OutDir -Force -EA SilentlyContinue | ForEach-Object {
+            $keep = $false
+            foreach ($pat in $script:BackupFiles) { if ($_.Name -like $pat) { $keep = $true; break } }
+            if (-not $keep) { Remove-Item -LiteralPath $_.FullName -Recurse -Force -EA SilentlyContinue }
+        }
+        Write-Host '  failsafe: removed downloaded Bascline scripts (settings backup kept).' -ForegroundColor DarkGray
+    } catch {
+        Write-Warning "  failsafe cleanup could not run: $($_.Exception.Message)"
+    }
+}
+
+# Ctrl+C / engine shutdown hook. After a successful handoff to a launched -RunOnce pass the
+# folder is that pass's responsibility, so the hook stands down and does not delete it.
+Register-EngineEvent -SourceIdentifier PSConsoleOnCtrlC -Action {
+    if (-not $script:HandoffComplete) { Remove-BasclineScripts }
+} | Out-Null
+$null = Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action {
+    if (-not $script:HandoffComplete) { Remove-BasclineScripts }
+}
+
 # ---------------------------------------------------------------- action + mode resolution
 # The action (run once / revert / normal) and mode (consumer / smb / enterprise / paranoid)
 # come from explicit parameters. When the script is fetched via `iex (irm <url>)`, no flags are
@@ -172,6 +213,7 @@ if (-not $OutDir) {
 }
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
+$script:OutDir = $OutDir
 
 Write-Host "Bootstrapping Bascline ($Repo/$Branch) -> $OutDir" -ForegroundColor Cyan
 
@@ -239,7 +281,7 @@ try {
     Write-Error "Could not list repo contents: $($_.Exception.Message)"
 }
 
-if ($targets.Count -eq 0) { Write-Error 'No .ps1 scripts found in the repo. Check repo/branch and auth scope.' }
+if ($targets.Count -eq 0) { Remove-BasclineScripts; Write-Error 'No .ps1 scripts found in the repo. Check repo/branch and auth scope.' }
 
 $downloaded = 0
 foreach ($t in $targets) {
@@ -265,7 +307,7 @@ foreach ($t in $targets) {
 }
 
 Write-Host ''
-if ($downloaded -eq 0) { Write-Error 'Nothing was downloaded. Re-check auth and repo access.' }
+if ($downloaded -eq 0) { Remove-BasclineScripts; Write-Error 'Nothing was downloaded. Re-check auth and repo access.' }
 
 # Sign back out of the GitHub CLI by default: the bootstrap only authenticated to fetch the scripts.
 if (-not $NoSignOut -and $gh -and -not $Token) {
@@ -326,6 +368,7 @@ if ($Undo) {
         Write-Host 'Launching Undo-Hardening.ps1 -RunOnce (undoes, then self-deletes scripts)...' -ForegroundColor Cyan
         try {
             Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit','-ExecutionPolicy','Bypass','-File',"`"$undo`"",'-RunOnce')
+            $script:HandoffComplete = $true
         } catch { Write-Warning "  could not launch Undo-Hardening.ps1: $($_.Exception.Message)" }
     } else {
         Write-Host ("  Undo-Hardening.ps1 not found at: {0}" -f $undo) -ForegroundColor Yellow
@@ -350,6 +393,10 @@ if (Test-Path $hardener) {
     }
     try {
         Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList ($baseArgs + $modeArgs)
+        # Handed off: the launched pass now owns the folder (with -RunOnce it self-deletes the
+        # scripts, keeping the backup; with a normal install the scripts stay on disk on purpose).
+        # Stand the failsafe down so it does not yank the folder from under the running pass.
+        $script:HandoffComplete = $true
     } catch { Write-Warning "  could not launch Harden-Windows.ps1: $($_.Exception.Message)" }
 } else {
     Write-Host ("  Harden-Windows.ps1 not found at: {0}" -f $hardener) -ForegroundColor Yellow
