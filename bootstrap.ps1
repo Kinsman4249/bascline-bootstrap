@@ -272,17 +272,18 @@ if (-not $NoSignOut -and $gh -and -not $Token) {
     try {
         & $ghPath auth logout --hostname github.com *> $null
         if ($LASTEXITCODE -eq 0) {
-            Write-Host '  signed out of GitHub CLI - OAuth token revoked, device can no longer access this account.' -ForegroundColor Green
-            Write-Host '  To also remove this device from github.com > Settings > Devices (optional, manual):' -ForegroundColor DarkGray
-            Write-Host '    open https://github.com/settings/sessions and revoke this browser/device entry.' -ForegroundColor DarkGray
-            # Open the account sessions page so the user can remove this device from the account.
-            # (The CLI token is already revoked; this page is where the remaining device entry is
-            # cleaned up. The default browser is used - opening a dedicated incognito window has no
-            # benefit here because nothing was done in the browser during the bootstrap.)
+            Write-Host '  signed out of GitHub CLI - its OAuth token was revoked.' -ForegroundColor Green
+            Write-Host '  NOTE: if you approved the sign-in in your browser and it saved the sign-in, that browser session is' -ForegroundColor DarkGray
+            Write-Host '  still logged into GitHub on this machine. Sign it out below to fully clear this device:' -ForegroundColor DarkGray
+            Write-Host '    https://github.com/settings/sessions  ->  revoke this browser session' -ForegroundColor DarkGray
+            # Open the account sessions page so the user can revoke the saved browser sign-in.
+            # (The CLI token was already revoked above; this page is where the browser session is
+            # signed out. The default browser is used - a dedicated incognito window would not
+            # revoke the saved sign-in, it would just open a fresh private session.)
             if (-not $NoBrowser) {
                 try {
                     Start-Process 'https://github.com/settings/sessions'
-                    Write-Host '  opened github.com/settings/sessions in your browser to remove this device.' -ForegroundColor Green
+                    Write-Host '  opened github.com/settings/sessions so you can revoke the saved browser sign-in.' -ForegroundColor Green
                 } catch {
                     Write-Warning "  could not open the browser: $($_.Exception.Message)"
                 }
