@@ -54,7 +54,11 @@ param(
     [switch]$NoElevate,
     # Keep the GitHub CLI signed in after the download. By default the bootstrap signs you back
     # out once it is done (it only authenticated for the bootstrap).
-    [switch]$NoSignOut
+    [switch]$NoSignOut,
+    # Apply hardening once, then self-delete every Bascline script (backup kept). Passed to Harden-Windows.ps1.
+    [switch]$RunOnce,
+    # Undo all previous hardening, then self-delete every Bascline script. Passed to Undo-Hardening.ps1.
+    [switch]$Undo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -194,18 +198,38 @@ if (-not $NoSignOut -and $gh -and -not $Token) {
 
 Write-Host "Downloaded $downloaded script(s) to $OutDir" -ForegroundColor Cyan
 
+# ---------------------------------------------------------------- run requested pass
+# -RunOnce / -Undo are scripted passes: launch the relevant script elevated (its own -RunOnce
+# flag self-deletes the scripts when done). With no flag, launch the hardener as before.
+if ($Undo) {
+    $undo = Join-Path $OutDir 'Undo-Hardening.ps1'
+    if (Test-Path $undo) {
+        Write-Host 'Launching Undo-Hardening.ps1 -RunOnce (undoes, then self-deletes scripts)...' -ForegroundColor Cyan
+        try {
+            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit','-ExecutionPolicy','Bypass','-File',"`"$undo`"",'-RunOnce')
+        } catch { Write-Warning "  could not launch Undo-Hardening.ps1: $($_.Exception.Message)" }
+    } else {
+        Write-Host ("  Undo-Hardening.ps1 not found at: {0}" -f $undo) -ForegroundColor Yellow
+        Write-Host ("  run it manually from an ELEVATED prompt: powershell -ExecutionPolicy Bypass -File `"{0}`" -RunOnce" -f $undo) -ForegroundColor Yellow
+    }
+    Write-Host '  ...and harden again with:'
+    Write-Host ("  powershell -ExecutionPolicy Bypass -File `"{0}`"" -f (Join-Path $OutDir 'Harden-Windows.ps1')) -ForegroundColor Yellow
+    exit 0
+}
+
 # Kick off the hardener automatically (it requires admin, so launch it elevated).
 $hardener = Join-Path $OutDir 'Harden-Windows.ps1'
 if (Test-Path $hardener) {
-    Write-Host 'Launching Harden-Windows.ps1 (elevated)...' -ForegroundColor Cyan
-    try {
-        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @(
-            '-NoExit',
-            '-ExecutionPolicy', 'Bypass',
-            '-File', "`"$hardener`""
-        )
-    } catch {
-        Write-Warning "  could not launch Harden-Windows.ps1: $($_.Exception.Message)"
+    if ($RunOnce) {
+        Write-Host 'Launching Harden-Windows.ps1 -RunOnce (applies once, then self-deletes scripts)...' -ForegroundColor Cyan
+        try {
+            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit','-ExecutionPolicy','Bypass','-File',"`"$hardener`"",'-RunOnce')
+        } catch { Write-Warning "  could not launch Harden-Windows.ps1: $($_.Exception.Message)" }
+    } else {
+        Write-Host 'Launching Harden-Windows.ps1 (elevated)...' -ForegroundColor Cyan
+        try {
+            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit','-ExecutionPolicy','Bypass','-File',"`"$hardener`"")
+        } catch { Write-Warning "  could not launch Harden-Windows.ps1: $($_.Exception.Message)" }
     }
 } else {
     Write-Host ("  Harden-Windows.ps1 not found at: {0}" -f $hardener) -ForegroundColor Yellow

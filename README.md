@@ -10,10 +10,6 @@ anytime.
 One command to set up **Bascline** - the Windows 10/11 hardening and debloat tool that
 cleans, locks down, and streamlines your PC in a single pass.
 
-> Topics: `windows` · `windows-11` · `windows-10` · `hardening` · `debloat` · `security` ·
-> `privacy` · `powershell` · `cybersecurity` · `cis-benchmark` · `stig` · `telemetry` ·
-> `bootstrap` · `pc-optimization` · `defense-in-depth`
-
 ## What this is
 
 This is the **bootstrap** entry point. It does one thing: pull the Bascline scripts from a
