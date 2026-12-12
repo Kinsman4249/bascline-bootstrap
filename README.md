@@ -83,5 +83,5 @@ bootstrap only fetches and installs Bascline; it does not grant a license to Bas
 itself.
 
 The **Bascline product** this bootstrap fetches (the hardening and debloat toolset) is
-licensed separately and sold under the terms agreed at purchase. Contact us for licensing,
+licensed separately and sold under the terms agreed at purchase. Contact me for licensing,
 volume, or enterprise pricing.

@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 # Copyright (c) 2026 Ethan Antonio. All rights reserved. Licensed under the LICENSE file.
 <#
 .SYNOPSIS
