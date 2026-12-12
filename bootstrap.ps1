@@ -276,7 +276,9 @@ if (-not $NoSignOut -and $gh -and -not $Token) {
     try {
         & $ghPath auth logout --hostname github.com --yes *> $null
         if ($LASTEXITCODE -eq 0) {
-            Write-Host '  signed out of GitHub CLI.' -ForegroundColor Green
+            Write-Host '  signed out of GitHub CLI - OAuth token revoked, device can no longer access this account.' -ForegroundColor Green
+            Write-Host '  To also remove this device from github.com > Settings > Devices (optional, manual):' -ForegroundColor DarkGray
+            Write-Host '    open https://github.com/settings/sessions and revoke this browser/device entry.' -ForegroundColor DarkGray
         } else {
             Write-Warning "  gh auth logout returned exit code $LASTEXITCODE."
         }
