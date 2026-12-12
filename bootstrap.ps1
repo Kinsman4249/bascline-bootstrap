@@ -1,8 +1,11 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  Downloads every Bascline script from the (private) repo into the current folder so you can
-  run Harden-Windows.ps1 and its helpers from a single iex command.
+  Downloads every Bascline script from the (private) repo so you can run Harden-Windows.ps1
+  and its helpers from a single iex command.
+
+  By default scripts are written to %LOCALAPPDATA%\Bascline (safe to run from an admin prompt
+  or System32). Pass -OutDir to choose a different folder.
 
   Bootstrap pulls the whole script set - not just the main hardening script - so the helper
   scripts (TelemetryGuard, Install-Updates, Undo-Hardening) land too.
@@ -23,10 +26,10 @@
 
 .NOTES
   - Can be run from a normal (non-admin) PowerShell. The script relaunches itself elevated,
-    downloads the scripts, and then exits so the download target folder stays your original
-    working directory. Accept the UAC prompt. Pass -NoElevate to suppress auto-elevation.
+    downloads the scripts, and then exits so scripts land in %LOCALAPPDATA%\Bascline regardless
+    of where you launched it. Accept the UAC prompt. Pass -NoElevate to suppress auto-elevation.
   - Requires an internet connection and (for device flow) the GitHub CLI.
-  - Downloads into the current directory.
+  - Downloads into %LOCALAPPDATA%\Bascline by default (override with -OutDir).
 #>
 
 [CmdletBinding()]
@@ -37,8 +40,9 @@ param(
     [string]$Repo = 'Kinsman4249/bascline',
     # Branch to pull from.
     [string]$Branch = 'main',
-    # Where to write the scripts (defaults to the current directory).
-    [string]$OutDir = '.',
+    # Where to write the scripts. Defaults to a per-user staging folder under %LOCALAPPDATA% so
+    # running this from an admin prompt (e.g. C:\Windows\System32) does not litter the system folder.
+    [string]$OutDir = '',
     # Public URL of this bootstrap script. Used to self-reinvoke elevated when run as a normal user.
     # Only override this if you host the bootstrap somewhere other than this repo.
     [string]$SourceUrl = 'https://raw.githubusercontent.com/Kinsman4249/bascline-bootstrap/main/bootstrap.ps1',
@@ -65,6 +69,10 @@ if (-not $isAdmin -and -not $NoElevate) {
 }
 
 $Owner, $Name = $Repo.Split('/', 2)
+if (-not $OutDir) {
+    # Default to a per-user staging folder so an admin/CWD run does not touch System32 or the user dir.
+    $OutDir = Join-Path ${env:LOCALAPPDATA} 'Bascline'
+}
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 
@@ -100,7 +108,10 @@ if ($gh -and -not $Token) {
     # Make sure the CLI is authenticated. `--web` triggers device flow: it prints a one-time
     # code and a URL; approve it on any device (passkey/2FA works). Scope `repo` reads the
     # private repo. Non-interactive check first so an already-signed-in machine skips login.
-    & $ghPath auth status *> $null
+    # NB: `gh auth status` writes to stderr and exits non-zero when signed out; under
+    # $ErrorActionPreference='Stop' that surfaces as a NativeCommandError, so suppress it and
+    # rely on $LASTEXITCODE to decide whether to prompt for login.
+    try { & $ghPath auth status *> $null } catch { }
     if ($LASTEXITCODE -ne 0) {
         Write-Host ''
         Write-Host 'GitHub CLI needs to sign you in. A one-time code and a URL will be shown -' -ForegroundColor Cyan
