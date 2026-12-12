@@ -32,7 +32,9 @@
     of where you launched it. Accept the UAC prompt. Pass -NoElevate to suppress auto-elevation.
   - Requires an internet connection and (for device flow) the GitHub CLI.
   - Downloads into %LOCALAPPDATA%\Bascline by default (override with -OutDir).
-  - Signs you out of the GitHub CLI when done (pass -NoSignOut to stay signed in).
+  - Signs you out of the GitHub CLI when done (pass -NoSignOut to stay signed in) and opens the
+    GitHub account sessions page in your default browser so you can remove this device (pass
+    -NoBrowser to suppress).
   - Launches Harden-Windows.ps1 automatically (elevated) after the download.
   - Interactive menu: 1 = Run once (harden then clean up), 2 = Revert (undo then clean up).
     After a hardening pass it also asks which mode to run
@@ -73,7 +75,9 @@ param(
     [switch]$Consumer,
     # Full install with all helper scripts left in place. Hidden / testing only - not shown in the
     # interactive menu and slated for removal. Pass this to force a normal (non self-clean) install.
-    [switch]$NormalInstall
+    [switch]$NormalInstall,
+    # Do not open the GitHub account sessions page in the browser after signing out of the CLI.
+    [switch]$NoBrowser
 )
 
 $ErrorActionPreference = 'Stop'
@@ -271,6 +275,18 @@ if (-not $NoSignOut -and $gh -and -not $Token) {
             Write-Host '  signed out of GitHub CLI - OAuth token revoked, device can no longer access this account.' -ForegroundColor Green
             Write-Host '  To also remove this device from github.com > Settings > Devices (optional, manual):' -ForegroundColor DarkGray
             Write-Host '    open https://github.com/settings/sessions and revoke this browser/device entry.' -ForegroundColor DarkGray
+            # Open the account sessions page so the user can remove this device from the account.
+            # (The CLI token is already revoked; this page is where the remaining device entry is
+            # cleaned up. The default browser is used - opening a dedicated incognito window has no
+            # benefit here because nothing was done in the browser during the bootstrap.)
+            if (-not $NoBrowser) {
+                try {
+                    Start-Process 'https://github.com/settings/sessions'
+                    Write-Host '  opened github.com/settings/sessions in your browser to remove this device.' -ForegroundColor Green
+                } catch {
+                    Write-Warning "  could not open the browser: $($_.Exception.Message)"
+                }
+            }
         } else {
             Write-Warning "  gh auth logout returned exit code $LASTEXITCODE."
         }
