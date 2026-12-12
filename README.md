@@ -82,6 +82,10 @@ This **bootstrap script** is provided as-is under the terms in the [`LICENSE`](L
 file. You may run it to set up Bascline on your own machine. It is not licensed for
 redistribution, resale, or commercial bundling without prior written permission.
 
+**A valid license for the Bascline software is required to use this bootstrapper.** The
+bootstrap only fetches and installs Bascline; it does not grant a license to Bascline
+itself.
+
 The **Bascline product** this bootstrap fetches (the hardening and debloat toolset) is
 licensed separately and sold under the terms agreed at purchase. Contact us for licensing,
 volume, or enterprise pricing.
