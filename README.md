@@ -40,8 +40,6 @@ After sign-in, the bootstrap asks what you want to do:
 - **1. Run once** - harden the machine and apply per-user settings once, then self-delete the
   Bascline scripts (the settings backup is kept so you can still undo later).
 - **2. Revert** - undo all previous hardening, then self-delete the scripts.
-- **7. Normal install** - full harden with all helper scripts left in place (hidden option -
-  not listed, but typing `7` works).
 
 For a hardening pass it then asks which **mode** to run:
 

@@ -34,10 +34,12 @@
   - Downloads into %LOCALAPPDATA%\Bascline by default (override with -OutDir).
   - Signs you out of the GitHub CLI when done (pass -NoSignOut to stay signed in).
   - Launches Harden-Windows.ps1 automatically (elevated) after the download.
-  - Interactive menu: 1 = Run once (harden then clean up), 2 = Revert (undo then clean up),
-    7 = normal install (hidden option). After a hardening pass it also asks which mode to run
+  - Interactive menu: 1 = Run once (harden then clean up), 2 = Revert (undo then clean up).
+    After a hardening pass it also asks which mode to run
     (1 Consumer / 2 SMB / 3 Enterprise / 4 Paranoid). Pass -RunOnce / -Undo to skip the action
-    menu, and -Consumer / -Enterprise / -Paranoid to skip the mode prompt.
+    menu, and -Consumer / -Enterprise / -Paranoid to skip the mode prompt. A hidden -NormalInstall
+    flag forces a full install with all helper scripts left in place (testing only - not shown in
+    the menu and to be removed).
 #>
 
 [CmdletBinding()]
@@ -68,7 +70,10 @@ param(
     # Hardening mode: paranoid. Passed to Harden-Windows.ps1. Overrides the interactive mode prompt.
     [switch]$Paranoid,
     # Hardening mode: consumer (keeps MS accounts, asks which consumer apps to remove). Passed to Harden-Windows.ps1.
-    [switch]$Consumer
+    [switch]$Consumer,
+    # Full install with all helper scripts left in place. Hidden / testing only - not shown in the
+    # interactive menu and slated for removal. Pass this to force a normal (non self-clean) install.
+    [switch]$NormalInstall
 )
 
 $ErrorActionPreference = 'Stop'
@@ -78,12 +83,13 @@ $ErrorActionPreference = 'Stop'
 # via `iex (irm <url>)`, trailing args would bind to Invoke-Expression, NOT to this param
 # block. So the choices are handed to the elevated relaunch through environment variables,
 # which child processes inherit: BASCLINE_ACTION (runonce / revert / normal) and
-# BASCLINE_MODE (default / enterprise / paranoid).
+# BASCLINE_MODE (consumer / smb / enterprise / paranoid).
 # Env vars only carry a choice when no explicit flag was passed (e.g. when the script was
 # run with -File and a real -RunOnce/-Undo, a stale BASCLINE_ACTION must not override it).
-if (-not $RunOnce -and -not $Undo) {
+if (-not $RunOnce -and -not $Undo -and -not $NormalInstall) {
     if ($env:BASCLINE_ACTION -eq 'runonce') { $RunOnce = $true }
     elseif ($env:BASCLINE_ACTION -eq 'revert') { $Undo = $true }
+    elseif ($env:BASCLINE_ACTION -eq 'normal') { $NormalInstall = $true }
 }
 
 # Resolve the hardening mode. Used only when a hardening pass runs (run once / normal install).
@@ -98,8 +104,9 @@ if ($Paranoid)   { $Mode = 'paranoid' }
 # Ask what to do unless a choice was already given (explicit flag or carried-over env var).
 # 1 = Run once: harden + per-user settings once, then self-delete the scripts (backup kept).
 # 2 = Revert: undo all previous hardening first, then self-delete the scripts.
-# 7 = Normal install: full harden with all helper scripts left in place. Hidden option - not listed.
-if (-not $RunOnce -and -not $Undo) {
+# 7 = normal install: accepted but never listed (testing only, slated for removal). Choosing it
+#     leaves both RunOnce/Undo false, so the normal hardener launch runs below.
+if (-not $RunOnce -and -not $Undo -and -not $NormalInstall) {
     $choice = ''
     while ($choice -notin @('1','2','7')) {
         Write-Host ''
@@ -282,9 +289,9 @@ Write-Host "Downloaded $downloaded script(s) to $OutDir" -ForegroundColor Cyan
 
 # ---------------------------------------------------------------- run requested pass
 # -RunOnce / -Undo are scripted passes: launch the relevant script elevated (its own -RunOnce
-# flag self-deletes the scripts when done). With no flag, launch the hardener as before.
-# The hardening mode ($Mode) is passed to Harden-Windows.ps1 as -Enterprise / -Paranoid, or
-# nothing for default.
+# flag self-deletes the scripts when done). With no flag (or -NormalInstall), launch the hardener
+# normally. The hardening mode ($Mode) is passed to Harden-Windows.ps1 as -Consumer /
+# -Enterprise / -Paranoid, or nothing for SMB (default).
 $modeArgs = @()
 if ($Mode -eq 'enterprise') { $modeArgs += '-Enterprise' }
 elseif ($Mode -eq 'paranoid') { $modeArgs += '-Paranoid' }
