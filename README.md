@@ -27,11 +27,10 @@ iex (irm https://raw.githubusercontent.com/Kinsman4249/bascline-bootstrap/main/b
 
 The first time you run it, Bascline signs you in with GitHub device flow (a one-time code
 you approve in your browser - passkeys/2FA work). It then downloads the full Bascline
-script set into your current folder. From there, run the hardener:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Harden-Windows.ps1
-```
+script set into your current folder and **automatically launches the next script** - the
+hardener for a run-once/normal pass, or the undo for a revert - elevated, with your chosen
+mode. You don't need to run anything by hand; just follow the prompts and accept the UAC
+elevation when it appears.
 
 ## Interactive menu
 
