@@ -78,30 +78,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# ---------------------------------------------------------------- action resolution
-# The menu choices must survive the elevated relaunch. Because the script is fetched and run
-# via `iex (irm <url>)`, trailing args would bind to Invoke-Expression, NOT to this param
-# block. So the choices are handed to the elevated relaunch through environment variables,
-# which child processes inherit: BASCLINE_ACTION (runonce / revert / normal) and
-# BASCLINE_MODE (consumer / smb / enterprise / paranoid).
-# Env vars only carry a choice when no explicit flag was passed (e.g. when the script was
-# run with -File and a real -RunOnce/-Undo, a stale BASCLINE_ACTION must not override it).
-if (-not $RunOnce -and -not $Undo -and -not $NormalInstall) {
-    if ($env:BASCLINE_ACTION -eq 'runonce') { $RunOnce = $true }
-    elseif ($env:BASCLINE_ACTION -eq 'revert') { $Undo = $true }
-    elseif ($env:BASCLINE_ACTION -eq 'normal') { $NormalInstall = $true }
-}
-
-# Resolve the hardening mode. Used only when a hardening pass runs (run once / normal install).
-# Values: consumer / smb (default) / enterprise / paranoid.
-$Mode = ''
-if ($env:BASCLINE_MODE -match '^(consumer|smb|enterprise|paranoid)$') { $Mode = $env:BASCLINE_MODE }
-if ($Consumer)   { $Mode = 'consumer' }
-if ($Enterprise) { $Mode = 'enterprise' }
-if ($Paranoid)   { $Mode = 'paranoid' }
+# ---------------------------------------------------------------- action + mode resolution
+# The action (run once / revert / normal) and mode (consumer / smb / enterprise / paranoid)
+# come from explicit parameters. When the script is fetched via `iex (irm <url>)`, no flags are
+# present, so the interactive menus below gather them; the elevated relaunch then re-runs this
+# same script from a temp file with the chosen flags bound to the param() block.
 
 # ---------------------------------------------------------------- interactive menu
-# Ask what to do unless a choice was already given (explicit flag or carried-over env var).
+# Ask what to do unless a choice was already given (explicit flag).
 # 1 = Run once: harden + per-user settings once, then self-delete the scripts (backup kept).
 # 2 = Revert: undo all previous hardening first, then self-delete the scripts.
 # 7 = normal install: accepted but never listed (testing only, slated for removal). Choosing it
@@ -123,11 +107,15 @@ if (-not $RunOnce -and -not $Undo -and -not $NormalInstall) {
 
 # ---------------------------------------------------------------- mode selection
 # For a hardening pass (run once or normal install), ask which mode to run. Revert has no mode
-# (it undoes everything), so it is skipped there.
+# (it undoes everything), so it is skipped there. Skipped too when an explicit mode flag was given.
 # 1 = Consumer (keeps MS accounts, asks which consumer apps to remove)
 # 2 = SMB (client-safe default)
 # 3 = Enterprise (hardened, nothing that breaks normal use)
 # 4 = Paranoid (maximum cleanup, still a daily driver)
+$Mode = ''
+if ($Consumer)   { $Mode = 'consumer' }
+if ($Enterprise) { $Mode = 'enterprise' }
+if ($Paranoid)   { $Mode = 'paranoid' }
 if (-not $Undo -and -not $Mode) {
     $modeChoice = ''
     while ($modeChoice -notin @('1','2','3','4')) {
@@ -151,17 +139,21 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 
 if (-not $isAdmin -and -not $NoElevate) {
-    # Stash the choices in env vars so the elevated relaunch (which re-fetches this same
-    # script via iex irm) inherits them and skips both menus.
-    if ($RunOnce) { $env:BASCLINE_ACTION = 'runonce' }
-    elseif ($Undo) { $env:BASCLINE_ACTION = 'revert' }
-    else { $env:BASCLINE_ACTION = 'normal' }
-    if ($Mode) { $env:BASCLINE_MODE = $Mode }
+    # Save the bootstrap to a temp file and relaunch it elevated WITH explicit parameters.
+    # This is more robust than `iex (irm url)` for the elevated relaunch: parameters bind to
+    # the script's param() block (so the action + mode choices carry over and no menu re-runs),
+    # and the choices survive the UAC environment change. Pass -NoElevate to skip auto-elevation.
     Write-Host 'Not running as Administrator. Re-launching elevated to bootstrap...' -ForegroundColor Cyan
+    $tmp = Join-Path $env:TEMP 'bascline-bootstrap.ps1'
     try {
-        $quoted = "'" + $SourceUrl.Replace("'", "''") + "'"
-        $cmd = 'iex (irm ' + $quoted + ')'
-        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', $cmd)
+        Invoke-RestMethod -Uri $SourceUrl | Out-File -FilePath $tmp -Encoding utf8
+        $relaunchArgs = @('-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "`"$tmp`"")
+        if ($RunOnce) { $relaunchArgs += '-RunOnce' }
+        if ($Undo)    { $relaunchArgs += '-Undo' }
+        if ($Mode -eq 'consumer')   { $relaunchArgs += '-Consumer' }
+        elseif ($Mode -eq 'enterprise') { $relaunchArgs += '-Enterprise' }
+        elseif ($Mode -eq 'paranoid')   { $relaunchArgs += '-Paranoid' }
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $relaunchArgs
     } catch {
         Write-Error "Could not elevate. Launch an elevated PowerShell and re-run this command, or pass -NoElevate: $($_.Exception.Message)"
     }
@@ -274,7 +266,7 @@ if ($downloaded -eq 0) { Write-Error 'Nothing was downloaded. Re-check auth and 
 if (-not $NoSignOut -and $gh -and -not $Token) {
     Write-Host 'Signing out of GitHub CLI...' -ForegroundColor Cyan
     try {
-        & $ghPath auth logout --hostname github.com --yes *> $null
+        & $ghPath auth logout --hostname github.com *> $null
         if ($LASTEXITCODE -eq 0) {
             Write-Host '  signed out of GitHub CLI - OAuth token revoked, device can no longer access this account.' -ForegroundColor Green
             Write-Host '  To also remove this device from github.com > Settings > Devices (optional, manual):' -ForegroundColor DarkGray
@@ -318,17 +310,18 @@ if ($Undo) {
 # Kick off the hardener automatically (it requires admin, so launch it elevated).
 $hardener = Join-Path $OutDir 'Harden-Windows.ps1'
 if (Test-Path $hardener) {
+    # Build the full elevated launch args (base + any mode flag) so the array concatenation is
+    # computed before being passed to Start-Process (inline `@(...) + $modeArgs` mis-parses).
     if ($RunOnce) {
+        $baseArgs = @('-NoExit','-ExecutionPolicy','Bypass','-File',"`"$hardener`"",'-RunOnce')
         Write-Host "Launching Harden-Windows.ps1 -RunOnce $($modeArgs -join ' ') (applies once, then self-deletes scripts)..." -ForegroundColor Cyan
-        try {
-            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit','-ExecutionPolicy','Bypass','-File',"`"$hardener`"",'-RunOnce') + $modeArgs
-        } catch { Write-Warning "  could not launch Harden-Windows.ps1: $($_.Exception.Message)" }
     } else {
+        $baseArgs = @('-NoExit','-ExecutionPolicy','Bypass','-File',"`"$hardener`"")
         Write-Host "Launching Harden-Windows.ps1 $($modeArgs -join ' ') (elevated)..." -ForegroundColor Cyan
-        try {
-            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit','-ExecutionPolicy','Bypass','-File',"`"$hardener`"") + $modeArgs
-        } catch { Write-Warning "  could not launch Harden-Windows.ps1: $($_.Exception.Message)" }
     }
+    try {
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList ($baseArgs + $modeArgs)
+    } catch { Write-Warning "  could not launch Harden-Windows.ps1: $($_.Exception.Message)" }
 } else {
     Write-Host ("  Harden-Windows.ps1 not found at: {0}" -f $hardener) -ForegroundColor Yellow
     Write-Host ("  run it manually from an ELEVATED prompt: powershell -ExecutionPolicy Bypass -File `"{0}`"" -f $hardener) -ForegroundColor Yellow
