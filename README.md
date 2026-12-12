@@ -45,12 +45,14 @@ After sign-in, the bootstrap asks what you want to do:
 
 For a hardening pass it then asks which **mode** to run:
 
-- **d. Default** - client-safe hardening that doesn't break normal use.
-- **e. Enterprise** - adds enterprise-grade hardening without disturbing daily use.
-- **p. Paranoid** - maximum cleanup that still boots as a daily driver.
+- **1. Consumer** - keeps Microsoft account sign-ins working and asks which consumer apps and
+  features to remove (Copilot, Xbox, Solitaire, Phone Link, Maps, Bing).
+- **2. SMB** - client-safe default hardening (the Bascline default).
+- **3. Enterprise** - adds enterprise-grade hardening without disturbing daily use.
+- **4. Paranoid** - maximum cleanup that still boots as a daily driver.
 
 You can skip the menus by passing flags: `-RunOnce` / `-Undo` for the action, and
-`-Enterprise` / `-Paranoid` for the mode.
+`-Consumer` / `-Enterprise` / `-Paranoid` for the mode.
 
 ## What Bascline does
 

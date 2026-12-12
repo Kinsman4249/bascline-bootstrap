@@ -36,8 +36,8 @@
   - Launches Harden-Windows.ps1 automatically (elevated) after the download.
   - Interactive menu: 1 = Run once (harden then clean up), 2 = Revert (undo then clean up),
     7 = normal install (hidden option). After a hardening pass it also asks which mode to run
-    (Default / Enterprise / Paranoid). Pass -RunOnce / -Undo to skip the action menu, and
-    -Enterprise / -Paranoid to skip the mode prompt.
+    (1 Consumer / 2 SMB / 3 Enterprise / 4 Paranoid). Pass -RunOnce / -Undo to skip the action
+    menu, and -Consumer / -Enterprise / -Paranoid to skip the mode prompt.
 #>
 
 [CmdletBinding()]
@@ -66,7 +66,9 @@ param(
     # Hardening mode: enterprise. Passed to Harden-Windows.ps1. Overrides the interactive mode prompt.
     [switch]$Enterprise,
     # Hardening mode: paranoid. Passed to Harden-Windows.ps1. Overrides the interactive mode prompt.
-    [switch]$Paranoid
+    [switch]$Paranoid,
+    # Hardening mode: consumer (keeps MS accounts, asks which consumer apps to remove). Passed to Harden-Windows.ps1.
+    [switch]$Consumer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -85,8 +87,10 @@ if (-not $RunOnce -and -not $Undo) {
 }
 
 # Resolve the hardening mode. Used only when a hardening pass runs (run once / normal install).
+# Values: consumer / smb (default) / enterprise / paranoid.
 $Mode = ''
-if ($env:BASCLINE_MODE -match '^(enterprise|paranoid|default)$') { $Mode = $env:BASCLINE_MODE }
+if ($env:BASCLINE_MODE -match '^(consumer|smb|enterprise|paranoid)$') { $Mode = $env:BASCLINE_MODE }
+if ($Consumer)   { $Mode = 'consumer' }
 if ($Enterprise) { $Mode = 'enterprise' }
 if ($Paranoid)   { $Mode = 'paranoid' }
 
@@ -113,19 +117,25 @@ if (-not $RunOnce -and -not $Undo) {
 # ---------------------------------------------------------------- mode selection
 # For a hardening pass (run once or normal install), ask which mode to run. Revert has no mode
 # (it undoes everything), so it is skipped there.
+# 1 = Consumer (keeps MS accounts, asks which consumer apps to remove)
+# 2 = SMB (client-safe default)
+# 3 = Enterprise (hardened, nothing that breaks normal use)
+# 4 = Paranoid (maximum cleanup, still a daily driver)
 if (-not $Undo -and -not $Mode) {
     $modeChoice = ''
-    while ($modeChoice -notin @('d','e','p')) {
+    while ($modeChoice -notin @('1','2','3','4')) {
         Write-Host ''
         Write-Host 'Which hardening mode?' -ForegroundColor Cyan
-        Write-Host '  d. Default (client-safe)'
-        Write-Host '  e. Enterprise (hardened, nothing that breaks normal use)'
-        Write-Host '  p. Paranoid (maximum cleanup, still a daily driver)'
-        $modeChoice = Read-Host 'Choose d, e, or p'
+        Write-Host '  1. Consumer (keep MS accounts, choose what to remove)'
+        Write-Host '  2. SMB (client-safe default)'
+        Write-Host '  3. Enterprise (hardened, nothing that breaks normal use)'
+        Write-Host '  4. Paranoid (maximum cleanup, still a daily driver)'
+        $modeChoice = Read-Host 'Choose 1, 2, 3, or 4'
     }
-    if ($modeChoice -eq 'e') { $Mode = 'enterprise' }
-    elseif ($modeChoice -eq 'p') { $Mode = 'paranoid' }
-    else { $Mode = 'default' }
+    if ($modeChoice -eq '1') { $Mode = 'consumer' }
+    elseif ($modeChoice -eq '3') { $Mode = 'enterprise' }
+    elseif ($modeChoice -eq '4') { $Mode = 'paranoid' }
+    else { $Mode = 'smb' }
     Write-Host ''
 }
 
@@ -278,6 +288,7 @@ Write-Host "Downloaded $downloaded script(s) to $OutDir" -ForegroundColor Cyan
 $modeArgs = @()
 if ($Mode -eq 'enterprise') { $modeArgs += '-Enterprise' }
 elseif ($Mode -eq 'paranoid') { $modeArgs += '-Paranoid' }
+elseif ($Mode -eq 'consumer') { $modeArgs += '-Consumer' }
 
 if ($Undo) {
     $undo = Join-Path $OutDir 'Undo-Hardening.ps1'
