@@ -22,6 +22,9 @@
   iex (irm https://raw.githubusercontent.com/<PUBLIC_OWNER>/<PUBLIC_REPO>/main/bootstrap.ps1)
 
 .NOTES
+  - Can be run from a normal (non-admin) PowerShell. The script relaunches itself elevated,
+    downloads the scripts, and then exits so the download target folder stays your original
+    working directory. Accept the UAC prompt. Pass -NoElevate to suppress auto-elevation.
   - Requires an internet connection and (for device flow) the GitHub CLI.
   - Downloads into the current directory.
 #>
@@ -35,10 +38,32 @@ param(
     # Branch to pull from.
     [string]$Branch = 'main',
     # Where to write the scripts (defaults to the current directory).
-    [string]$OutDir = '.'
+    [string]$OutDir = '.',
+    # Public URL of this bootstrap script. Used to self-reinvoke elevated when run as a normal user.
+    # Only override this if you host the bootstrap somewhere other than this repo.
+    [string]$SourceUrl = 'https://raw.githubusercontent.com/Kinsman4249/bascline-bootstrap/main/bootstrap.ps1',
+    # Skip the automatic admin elevation (e.g. when you are already elevated or want to stay a user).
+    [switch]$NoElevate
 )
 
 $ErrorActionPreference = 'Stop'
+
+# ---------------------------------------------------------------- run as admin
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+
+if (-not $isAdmin -and -not $NoElevate) {
+    Write-Host 'Not running as Administrator. Re-launching elevated to bootstrap...' -ForegroundColor Cyan
+    try {
+        $quoted = "'" + $SourceUrl.Replace("'", "''") + "'"
+        $cmd = 'iex (irm ' + $quoted + ')'
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', $cmd)
+    } catch {
+        Write-Error "Could not elevate. Launch an elevated PowerShell and re-run this command, or pass -NoElevate: $($_.Exception.Message)"
+    }
+    exit
+}
+
 $Owner, $Name = $Repo.Split('/', 2)
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
@@ -69,7 +94,7 @@ if (-not $gh) {
         foreach ($c in $candidates) { if (Test-Path $c) { $gh = Get-Item $c; break } }
     }
 }
-$ghPath = if ($gh) { $gh.Source } else { 'gh' }
+$ghPath = if ($gh -is [System.IO.FileInfo]) { $gh.FullName } elseif ($gh.Source) { $gh.Source } else { 'gh' }
 
 if ($gh -and -not $Token) {
     # Make sure the CLI is authenticated. `--web` triggers device flow: it prints a one-time
