@@ -256,7 +256,7 @@ if ($gh -and -not $Token) {
         Write-Host 'GitHub CLI needs to sign you in. A one-time code and a URL will be shown -' -ForegroundColor Cyan
         Write-Host 'open the URL, enter the code, and approve. Passkeys/2FA are supported.' -ForegroundColor Cyan
         Write-Host ''
-        & $ghPath auth login --hostname github.com --git-protocol https --web --scopes repo
+        & $ghPath auth login --hostname github.com --git-protocol https --web --scopes repo --expiring
         if ($LASTEXITCODE -ne 0) { Write-Error 'GitHub CLI device-flow sign-in failed.' }
     }
 }
