@@ -270,32 +270,36 @@ if ($downloaded -eq 0) { Write-Error 'Nothing was downloaded. Re-check auth and 
 # Sign back out of the GitHub CLI by default: the bootstrap only authenticated to fetch the scripts.
 if (-not $NoSignOut -and $gh -and -not $Token) {
     Write-Host 'Signing out of GitHub CLI...' -ForegroundColor Cyan
+    # Run the logout outside of $ErrorActionPreference='Stop' influence: a native command that
+    # writes to stderr or exits non-zero (e.g. the token was already revoked -> HTTP 404) would
+    # otherwise throw here and skip the browser step below.
     try {
-        & $ghPath auth logout --hostname github.com *> $null
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host '  signed out of GitHub CLI - its OAuth token was revoked.' -ForegroundColor Green
-            Write-Host '  NOTE: if you approved the sign-in in your browser and it saved the sign-in, that browser session is' -ForegroundColor DarkGray
-            Write-Host '  still logged into GitHub on this machine. Sign it out below to fully clear this device:' -ForegroundColor DarkGray
-            Write-Host '    https://github.com/settings/sessions  ->  revoke this browser session' -ForegroundColor DarkGray
-            # Open the account sessions page so the user can revoke the saved browser sign-in.
-            # (The CLI token was already revoked above; this page is where the browser session is
-            # signed out. The default browser is used - a dedicated incognito window would not
-            # revoke the saved sign-in, it would just open a fresh private session.)
-            if (-not $NoBrowser) {
-                try {
-                    # Use the shell to open the URL so the default browser is always used, even
-                    # when this script runs elevated (Start-Process with a bare URL can throw).
-                    & cmd /c start '' 'https://github.com/settings/sessions'
-                    Write-Host '  opened github.com/settings/sessions so you can revoke the saved browser sign-in.' -ForegroundColor Green
-                } catch {
-                    Write-Warning "  could not open the browser: $($_.Exception.Message)"
-                }
-            }
-        } else {
-            Write-Warning "  gh auth logout returned exit code $LASTEXITCODE."
-        }
+        & $ghPath auth logout --hostname github.com 2>&1 | Out-Null
     } catch {
         Write-Warning "  could not sign out: $($_.Exception.Message)"
+    }
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host '  signed out of GitHub CLI - its OAuth token was revoked.' -ForegroundColor Green
+    } else {
+        Write-Warning "  gh auth logout returned exit code $LASTEXITCODE (token may already be revoked)."
+    }
+
+    Write-Host '  NOTE: if you approved the sign-in in your browser and it saved the sign-in, that browser session is' -ForegroundColor DarkGray
+    Write-Host '  still logged into GitHub on this machine. Sign it out below to fully clear this device:' -ForegroundColor DarkGray
+    Write-Host '    https://github.com/settings/sessions  ->  revoke this browser session' -ForegroundColor DarkGray
+    # Open the account sessions page so the user can revoke the saved browser sign-in.
+    # (The CLI token was already revoked above; this page is where the browser session is
+    # signed out. The default browser is used - a dedicated incognito window would not
+    # revoke the saved sign-in, it would just open a fresh private session.)
+    if (-not $NoBrowser) {
+        try {
+            # Use the shell to open the URL so the default browser is always used, even when this
+            # script runs elevated (Start-Process with a bare URL can throw).
+            & cmd /c start '' 'https://github.com/settings/sessions'
+            Write-Host '  opened github.com/settings/sessions so you can revoke the saved browser sign-in.' -ForegroundColor Green
+        } catch {
+            Write-Warning "  could not open the browser: $($_.Exception.Message)"
+        }
     }
 }
 
