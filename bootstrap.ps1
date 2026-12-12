@@ -1,0 +1,142 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+  Downloads every Windox script from the (private) repo into the current folder so you can
+  run Harden-Windows.ps1 and its helpers from a single iex command.
+
+  Bootstrap pulls the whole script set - not just the main hardening script - so the helper
+  scripts (TelemetryGuard, Install-Updates, Undo-Hardening) land too.
+
+  Two ways to authenticate against the private repo:
+    1. DEVICE FLOW (recommended): uses the GitHub CLI (installed automatically via winget if
+       missing) and `gh auth login --web`, which prints a one-time code you approve at
+       https://github.com/login/device on the device of your choice (works with passkeys/2FA).
+       No token is ever stored in a file or in this script.
+    2. PAT FALLBACK: set $env:WINDox_TOKEN to a read-only personal access token scoped to the
+       repo (Contents:Read). Used only when the GitHub CLI is unavailable.
+
+  This file is meant to live in a PUBLIC repo (or gist) so `irm raw.githubusercontent.com`
+  can fetch it without authentication. It never writes credentials to disk.
+
+.EXAMPLE
+  iex (irm https://raw.githubusercontent.com/<PUBLIC_OWNER>/<PUBLIC_REPO>/main/bootstrap.ps1)
+
+.NOTES
+  - Requires an internet connection and (for device flow) the GitHub CLI.
+  - Downloads into the current directory.
+#>
+
+[CmdletBinding()]
+param(
+    # Read-only PAT (Contents:Read) - only used if the GitHub CLI is unavailable.
+    [string]$Token = $env:WINDox_TOKEN,
+    # Owner/name of the private Windox repo to pull from.
+    [string]$Repo = 'Kinsman4249/Windox',
+    # Branch to pull from.
+    [string]$Branch = 'main',
+    # Where to write the scripts (defaults to the current directory).
+    [string]$OutDir = '.'
+)
+
+$ErrorActionPreference = 'Stop'
+$Owner, $Name = $Repo.Split('/', 2)
+New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+$OutDir = (Resolve-Path $OutDir).Path
+
+Write-Host "Bootstrapping Windox ($Repo/$Branch) -> $OutDir" -ForegroundColor Cyan
+
+# ---------------------------------------------------------------- auth via gh / device flow
+$gh = Get-Command gh -EA SilentlyContinue
+if (-not $gh) {
+    # winget installs gh but a fresh shell (iex) may not have reloaded PATH, so also check the
+    # standard install locations directly.
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'GitHub CLI\gh.exe'),
+        (Join-Path ${env:LOCALAPPDATA} 'Programs\GitHub CLI\gh.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'GitHub CLI\gh.exe')
+    )
+    foreach ($c in $candidates) { if (Test-Path $c) { $gh = Get-Item $c; break } }
+}
+if (-not $gh) {
+    Write-Host 'GitHub CLI not found. Installing it (winget) for device-flow authentication...' -ForegroundColor Yellow
+    try {
+        winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Host
+    } catch {
+        Write-Warning "winget install failed: $($_.Exception.Message)"
+    }
+    $gh = Get-Command gh -EA SilentlyContinue
+    if (-not $gh) {
+        foreach ($c in $candidates) { if (Test-Path $c) { $gh = Get-Item $c; break } }
+    }
+}
+$ghPath = if ($gh) { $gh.Source } else { 'gh' }
+
+if ($gh -and -not $Token) {
+    # Make sure the CLI is authenticated. `--web` triggers device flow: it prints a one-time
+    # code and a URL; approve it on any device (passkey/2FA works). Scope `repo` reads the
+    # private repo. Non-interactive check first so an already-signed-in machine skips login.
+    & $ghPath auth status *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host ''
+        Write-Host 'GitHub CLI needs to sign you in. A one-time code and a URL will be shown -' -ForegroundColor Cyan
+        Write-Host 'open the URL, enter the code, and approve. Passkeys/2FA are supported.' -ForegroundColor Cyan
+        Write-Host ''
+        & $ghPath auth login --hostname github.com --git-protocol https --web --scopes repo
+        if ($LASTEXITCODE -ne 0) { Write-Error 'GitHub CLI device-flow sign-in failed.' }
+    }
+}
+
+# ---------------------------------------------------------------- enumerate + download
+$targets = @()
+try {
+    if ($gh) {
+        $treeJson = & $ghPath api "/repos/$Owner/$Name/git/trees/$Branch`?recursive=1"
+        $tree = $treeJson | ConvertFrom-Json
+        $targets = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path -like '*.ps1' -and $_.path -notlike '.*' })
+        Write-Host '  authenticated via GitHub CLI' -ForegroundColor Green
+    } else {
+        # PAT fallback (no gh): drive the API with the token in the header.
+        if (-not $Token) { Write-Error 'No GitHub CLI and no $env:WINDox_TOKEN set. Cannot read the private repo.' }
+        $h = @{ Authorization = 'token ' + $Token }
+        $tree = Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$Name/git/trees/$Branch`?recursive=1" -Headers $h
+        $targets = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path -like '*.ps1' -and $_.path -notlike '.*' })
+        Write-Host '  authenticated via PAT' -ForegroundColor Green
+    }
+} catch {
+    Write-Error "Could not list repo contents: $($_.Exception.Message)"
+}
+
+if ($targets.Count -eq 0) { Write-Error 'No .ps1 scripts found in the repo. Check repo/branch and auth scope.' }
+
+$downloaded = 0
+foreach ($t in $targets) {
+    $rel = $t.path
+    $dest = Join-Path $OutDir $rel
+    try {
+        if ($gh) {
+            $meta = & $ghPath api "/repos/$Owner/$Name/contents/$rel`?ref=$Branch" | ConvertFrom-Json
+            if ($meta.encoding -eq 'base64') {
+                [IO.File]::WriteAllBytes($dest, [Convert]::FromBase64String($meta.content))
+            } else {
+                & $ghPath api "/repos/$Owner/$Name/contents/$rel`?ref=$Branch" -H 'Accept: application/vnd.github.raw' | Out-File -FilePath $dest -Encoding utf8
+            }
+        } else {
+            $meta = Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$Name/contents/$rel`?ref=$Branch" -Headers @{ Authorization = 'token ' + $Token }
+            [IO.File]::WriteAllBytes($dest, [Convert]::FromBase64String($meta.content))
+        }
+        Write-Host "  got $rel" -ForegroundColor Green
+        $downloaded++
+    } catch {
+        Write-Warning "  could not fetch $rel : $($_.Exception.Message)"
+    }
+}
+
+Write-Host ''
+if ($downloaded -eq 0) { Write-Error 'Nothing was downloaded. Re-check auth and repo access.' }
+
+Write-Host "Downloaded $downloaded script(s). Run the hardener from an ELEVATED prompt:" -ForegroundColor Cyan
+Write-Host ("  powershell -ExecutionPolicy Bypass -File `"{0}`"" -f (Join-Path $OutDir 'Harden-Windows.ps1')) -ForegroundColor Yellow
+Write-Host '  ...and undo with:'
+Write-Host ("  powershell -ExecutionPolicy Bypass -File `"{0}`"" -f (Join-Path $OutDir 'Undo-Hardening.ps1')) -ForegroundColor Yellow
+Write-Host ''
+Write-Host 'Tip: if you do NOT want the GitHub CLI left installed, run:  winget uninstall GitHub.cli' -ForegroundColor DarkGray
