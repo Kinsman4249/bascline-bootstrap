@@ -1,7 +1,18 @@
 # Bascline Bootstrap
 
+**Bascline** makes a hardened, debloated Windows machine a single command away. One line
+pulls the full toolset, signs you in securely, and runs a defense-in-depth cleanup that
+kills telemetry, trims the cruft, and locks down defaults - while keeping the Microsoft
+Store, OneDrive, Office, printing, VPN, Windows Update, and Windows Defender working.
+Choose your tier (`Client`, `Enterprise`, `Paranoid`), run it, and undo everything
+anytime.
+
 One command to set up **Bascline** - the Windows 10/11 hardening and debloat tool that
 cleans, locks down, and streamlines your PC in a single pass.
+
+> Topics: `windows` · `windows-11` · `windows-10` · `hardening` · `debloat` · `security` ·
+> `privacy` · `powershell` · `cybersecurity` · `cis-benchmark` · `stig` · `telemetry` ·
+> `bootstrap` · `pc-optimization` · `defense-in-depth`
 
 ## What this is
 
@@ -65,5 +76,12 @@ would break a normal day-to-day machine.
 
 ## License
 
-This bootstrap script is provided as-is. The Bascline product it fetches is licensed
-separately and sold under the terms agreed at purchase.
+Copyright (c) 2026 Ethan Antonio. All rights reserved.
+
+This **bootstrap script** is provided as-is under the terms in the [`LICENSE`](LICENSE)
+file. You may run it to set up Bascline on your own machine. It is not licensed for
+redistribution, resale, or commercial bundling without prior written permission.
+
+The **Bascline product** this bootstrap fetches (the hardening and debloat toolset) is
+licensed separately and sold under the terms agreed at purchase. Contact us for licensing,
+volume, or enterprise pricing.

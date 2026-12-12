@@ -1,4 +1,5 @@
 #requires -Version 5.1
+# Copyright (c) 2026 Ethan Antonio. All rights reserved. Licensed under the LICENSE file.
 <#
 .SYNOPSIS
   Downloads every Bascline script from the (private) repo so you can run Harden-Windows.ps1
