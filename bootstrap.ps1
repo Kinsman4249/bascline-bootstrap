@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 # Copyright (c) 2026 Ethan Antonio. All rights reserved. Licensed under the LICENSE file.
 <#
 .SYNOPSIS
@@ -34,6 +34,8 @@
   - Downloads into %LOCALAPPDATA%\Bascline by default (override with -OutDir).
   - Signs you out of the GitHub CLI when done (pass -NoSignOut to stay signed in).
   - Launches Harden-Windows.ps1 automatically (elevated) after the download.
+  - Interactive menu: 1 = Run once (harden then clean up), 2 = Revert (undo then clean up),
+    7 = normal install (hidden option). Pass -RunOnce / -Undo to skip the menu.
 #>
 
 [CmdletBinding()]
@@ -58,10 +60,32 @@ param(
     # Apply hardening once, then self-delete every Bascline script (backup kept). Passed to Harden-Windows.ps1.
     [switch]$RunOnce,
     # Undo all previous hardening, then self-delete every Bascline script. Passed to Undo-Hardening.ps1.
-    [switch]$Undo
+    [switch]$Undo,
+    # Suppress the interactive menu (used internally when re-launching elevated with a chosen flag).
+    [switch]$NoPrompt
 )
 
 $ErrorActionPreference = 'Stop'
+
+# ---------------------------------------------------------------- interactive menu
+# Ask what to do unless a flag was already given (e.g. re-launched elevated after a choice).
+# 1 = Run once: harden + per-user settings once, then self-delete the scripts (backup kept).
+# 2 = Revert: undo all previous hardening first, then self-delete the scripts.
+# 7 = Normal install: full harden with all helper scripts left in place. Hidden option - not listed.
+if (-not $RunOnce -and -not $Undo -and -not $NoPrompt) {
+    $choice = ''
+    while ($choice -notin @('1','2','7')) {
+        Write-Host ''
+        Write-Host 'What would you like Bascline to do?' -ForegroundColor Cyan
+        Write-Host '  1. Run once (harden, then clean up the scripts)'
+        Write-Host '  2. Revert (undo previous hardening, then clean up)'
+        $choice = Read-Host 'Choose 1 or 2'
+    }
+    if ($choice -eq '1') { $RunOnce = $true }
+    elseif ($choice -eq '2') { $Undo = $true }
+    # choice '7' -> normal install (no flag)
+    Write-Host ''
+}
 
 # ---------------------------------------------------------------- run as admin
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
@@ -72,6 +96,8 @@ if (-not $isAdmin -and -not $NoElevate) {
     try {
         $quoted = "'" + $SourceUrl.Replace("'", "''") + "'"
         $cmd = 'iex (irm ' + $quoted + ')'
+        if ($RunOnce) { $cmd += ' -RunOnce -NoPrompt' }
+        elseif ($Undo) { $cmd += ' -Undo -NoPrompt' }
         Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', $cmd)
     } catch {
         Write-Error "Could not elevate. Launch an elevated PowerShell and re-run this command, or pass -NoElevate: $($_.Exception.Message)"
