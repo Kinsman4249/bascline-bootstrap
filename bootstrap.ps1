@@ -225,14 +225,14 @@ try {
     if ($gh) {
         $treeJson = & $ghPath api "/repos/$Owner/$Name/git/trees/$Branch`?recursive=1"
         $tree = $treeJson | ConvertFrom-Json
-        $targets = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path -like '*.ps1' -and $_.path -notlike '.*' })
+        $targets = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path -like '*.ps1' -and $_.path -notlike '.*' -and $_.path -notlike 'Tests/*' })
         Write-Host '  authenticated via GitHub CLI' -ForegroundColor Green
     } else {
         # PAT fallback (no gh): drive the API with the token in the header.
         if (-not $Token) { Write-Error 'No GitHub CLI and no $env:BASCLINE_TOKEN set. Cannot read the private repo.' }
         $h = @{ Authorization = 'token ' + $Token }
         $tree = Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$Name/git/trees/$Branch`?recursive=1" -Headers $h
-        $targets = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path -like '*.ps1' -and $_.path -notlike '.*' })
+        $targets = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path -like '*.ps1' -and $_.path -notlike '.*' -and $_.path -notlike 'Tests/*' })
         Write-Host '  authenticated via PAT' -ForegroundColor Green
     }
 } catch {
