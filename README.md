@@ -4,7 +4,7 @@
 pulls the full toolset, signs you in securely, and runs a defense-in-depth cleanup that
 kills telemetry, trims the cruft, and locks down defaults - while keeping the Microsoft
 Store, OneDrive, Office, printing, VPN, Windows Update, and Windows Defender working.
-Choose your tier (`Client`, `Enterprise`, `Paranoid`), run it, and undo everything
+Choose your tier (`Consumer`, `SMB`, `Enterprise`, `Paranoid`), run it, and undo everything
 anytime.
 
 One command to set up **Bascline** - the Windows 10/11 hardening and debloat tool that
@@ -44,12 +44,12 @@ For a hardening pass it then asks which **mode** to run:
 
 - **1. Consumer** - keeps Microsoft account sign-ins working and asks which consumer apps and
   features to remove (Copilot, Xbox, Solitaire, Phone Link, Maps, Bing).
-- **2. SMB** - client-safe default hardening (the Bascline default).
+- **2. SMB** - client-safe default hardening.
 - **3. Enterprise** - adds enterprise-grade hardening without disturbing daily use.
 - **4. Paranoid** - maximum cleanup that still boots as a daily driver.
 
 You can skip the menus by passing flags: `-RunOnce` / `-Undo` for the action, and
-`-Consumer` / `-Enterprise` / `-Paranoid` for the mode.
+`-Consumer` / `-SMB` / `-Enterprise` / `-Paranoid` for the mode.
 
 ## What Bascline does
 
@@ -63,7 +63,7 @@ Bascline sets a hardened baseline for your Windows PC and cascades the cleanup:
 - **Deploys uBlock Origin by default** - a normal, user-removable ad/tracker blocker, so you get
   protection without being locked in
 
-Three tiers let you choose how far to go - client-safe by default, plus `-Enterprise` and
+Four modes let you choose how far to go - client-safe by default, plus `-Enterprise` and
 `-Paranoid` modes - and everything you change is fully reversible.
 
 ## Baselines it follows
