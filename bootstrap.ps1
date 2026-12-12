@@ -35,7 +35,8 @@
   - Signs you out of the GitHub CLI when done (pass -NoSignOut to stay signed in) and opens the
     GitHub account sessions page in your default browser so you can remove this device (pass
     -NoBrowser to suppress).
-  - Launches Harden-Windows.ps1 automatically (elevated) after the download.
+  - Launches Harden-Windows.ps1 automatically (elevated) after the download, deploying uBlock
+    Origin by default (a normal, user-removable install).
   - Interactive menu: 1 = Run once (harden then clean up), 2 = Revert (undo then clean up).
     After a hardening pass it also asks which mode to run
     (1 Consumer / 2 SMB / 3 Enterprise / 4 Paranoid). Pass -RunOnce / -Undo to skip the action
@@ -303,10 +304,15 @@ Write-Host "Downloaded $downloaded script(s) to $OutDir" -ForegroundColor Cyan
 # flag self-deletes the scripts when done). With no flag (or -NormalInstall), launch the hardener
 # normally. The hardening mode ($Mode) is passed to Harden-Windows.ps1 as -Consumer /
 # -Enterprise / -Paranoid, or nothing for SMB (default).
+# uBlock Origin is deployed by default: -DeployUblock is always passed to the hardener so the
+# user gets an ad/tracker blocker. It is a normal, user-removable install (no forced hardening),
+# and Undo/re-run without it removes the policy. Deploy-Ublock applies only to the hardener, not
+# to Undo.
 $modeArgs = @()
 if ($Mode -eq 'enterprise') { $modeArgs += '-Enterprise' }
 elseif ($Mode -eq 'paranoid') { $modeArgs += '-Paranoid' }
 elseif ($Mode -eq 'consumer') { $modeArgs += '-Consumer' }
+if (-not $Undo) { $modeArgs += '-DeployUblock' }
 
 if ($Undo) {
     $undo = Join-Path $OutDir 'Undo-Hardening.ps1'

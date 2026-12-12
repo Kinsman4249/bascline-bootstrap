@@ -60,6 +60,8 @@ Bascline sets a hardened baseline for your Windows PC and cascades the cleanup:
 - **Hardens defaults** across network, services, and defense-in-depth
 - **Keeps what you rely on working**: the Microsoft Store, OneDrive, Office, printing, VPN,
   Windows Update, and Windows Defender
+- **Deploys uBlock Origin by default** - a normal, user-removable ad/tracker blocker, so you get
+  protection without being locked in
 
 Three tiers let you choose how far to go - client-safe by default, plus `-Enterprise` and
 `-Paranoid` modes - and everything you change is fully reversible.
