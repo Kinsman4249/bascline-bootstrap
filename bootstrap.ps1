@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  Downloads every Windox script from the (private) repo into the current folder so you can
+  Downloads every Bascline script from the (private) repo into the current folder so you can
   run Harden-Windows.ps1 and its helpers from a single iex command.
 
   Bootstrap pulls the whole script set - not just the main hardening script - so the helper
@@ -12,7 +12,7 @@
        missing) and `gh auth login --web`, which prints a one-time code you approve at
        https://github.com/login/device on the device of your choice (works with passkeys/2FA).
        No token is ever stored in a file or in this script.
-    2. PAT FALLBACK: set $env:WINDox_TOKEN to a read-only personal access token scoped to the
+    2. PAT FALLBACK: set $env:BASCLINE_TOKEN to a read-only personal access token scoped to the
        repo (Contents:Read). Used only when the GitHub CLI is unavailable.
 
   This file is meant to live in a PUBLIC repo (or gist) so `irm raw.githubusercontent.com`
@@ -29,9 +29,9 @@
 [CmdletBinding()]
 param(
     # Read-only PAT (Contents:Read) - only used if the GitHub CLI is unavailable.
-    [string]$Token = $env:WINDox_TOKEN,
-    # Owner/name of the private Windox repo to pull from.
-    [string]$Repo = 'Kinsman4249/Windox',
+    [string]$Token = $env:BASCLINE_TOKEN,
+    # Owner/name of the private Bascline repo to pull from.
+    [string]$Repo = 'Kinsman4249/bascline',
     # Branch to pull from.
     [string]$Branch = 'main',
     # Where to write the scripts (defaults to the current directory).
@@ -43,7 +43,7 @@ $Owner, $Name = $Repo.Split('/', 2)
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 
-Write-Host "Bootstrapping Windox ($Repo/$Branch) -> $OutDir" -ForegroundColor Cyan
+Write-Host "Bootstrapping Bascline ($Repo/$Branch) -> $OutDir" -ForegroundColor Cyan
 
 # ---------------------------------------------------------------- auth via gh / device flow
 $gh = Get-Command gh -EA SilentlyContinue
@@ -96,7 +96,7 @@ try {
         Write-Host '  authenticated via GitHub CLI' -ForegroundColor Green
     } else {
         # PAT fallback (no gh): drive the API with the token in the header.
-        if (-not $Token) { Write-Error 'No GitHub CLI and no $env:WINDox_TOKEN set. Cannot read the private repo.' }
+        if (-not $Token) { Write-Error 'No GitHub CLI and no $env:BASCLINE_TOKEN set. Cannot read the private repo.' }
         $h = @{ Authorization = 'token ' + $Token }
         $tree = Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$Name/git/trees/$Branch`?recursive=1" -Headers $h
         $targets = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path -like '*.ps1' -and $_.path -notlike '.*' })
