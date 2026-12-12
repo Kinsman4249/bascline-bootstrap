@@ -283,7 +283,9 @@ if (-not $NoSignOut -and $gh -and -not $Token) {
             # revoke the saved sign-in, it would just open a fresh private session.)
             if (-not $NoBrowser) {
                 try {
-                    Start-Process 'https://github.com/settings/sessions'
+                    # Use the shell to open the URL so the default browser is always used, even
+                    # when this script runs elevated (Start-Process with a bare URL can throw).
+                    & cmd /c start '' 'https://github.com/settings/sessions'
                     Write-Host '  opened github.com/settings/sessions so you can revoke the saved browser sign-in.' -ForegroundColor Green
                 } catch {
                     Write-Warning "  could not open the browser: $($_.Exception.Message)"
