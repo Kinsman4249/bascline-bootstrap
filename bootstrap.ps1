@@ -60,19 +60,30 @@ param(
     # Apply hardening once, then self-delete every Bascline script (backup kept). Passed to Harden-Windows.ps1.
     [switch]$RunOnce,
     # Undo all previous hardening, then self-delete every Bascline script. Passed to Undo-Hardening.ps1.
-    [switch]$Undo,
-    # Suppress the interactive menu (used internally when re-launching elevated with a chosen flag).
-    [switch]$NoPrompt
+    [switch]$Undo
 )
 
 $ErrorActionPreference = 'Stop'
 
+# ---------------------------------------------------------------- action resolution
+# The menu choice must survive the elevated relaunch. Because the script is fetched and run
+# via `iex (irm <url>)`, trailing args would bind to Invoke-Expression, NOT to this param
+# block. So the choice is handed to the elevated relaunch through an environment variable,
+# which child processes inherit. Precedence: explicit -RunOnce/-Undo flags (works when the
+# script is run with -File), then the BASCLINE_ACTION env var, then the interactive menu.
+# Env var only carries the choice when no explicit flag was passed (e.g. when the script was
+# run with -File and a real -RunOnce/-Undo, a stale BASCLINE_ACTION must not override it).
+if (-not $RunOnce -and -not $Undo) {
+    if ($env:BASCLINE_ACTION -eq 'runonce') { $RunOnce = $true }
+    elseif ($env:BASCLINE_ACTION -eq 'revert') { $Undo = $true }
+}
+
 # ---------------------------------------------------------------- interactive menu
-# Ask what to do unless a flag was already given (e.g. re-launched elevated after a choice).
+# Ask what to do unless a choice was already given (explicit flag or carried-over env var).
 # 1 = Run once: harden + per-user settings once, then self-delete the scripts (backup kept).
 # 2 = Revert: undo all previous hardening first, then self-delete the scripts.
 # 7 = Normal install: full harden with all helper scripts left in place. Hidden option - not listed.
-if (-not $RunOnce -and -not $Undo -and -not $NoPrompt) {
+if (-not $RunOnce -and -not $Undo) {
     $choice = ''
     while ($choice -notin @('1','2','7')) {
         Write-Host ''
@@ -92,12 +103,14 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 
 if (-not $isAdmin -and -not $NoElevate) {
+    # Stash the choice in an env var so the elevated relaunch (which re-fetches this same
+    # script via iex irm) inherits it and skips the menu.
+    if ($RunOnce) { $env:BASCLINE_ACTION = 'runonce' }
+    elseif ($Undo) { $env:BASCLINE_ACTION = 'revert' }
     Write-Host 'Not running as Administrator. Re-launching elevated to bootstrap...' -ForegroundColor Cyan
     try {
         $quoted = "'" + $SourceUrl.Replace("'", "''") + "'"
         $cmd = 'iex (irm ' + $quoted + ')'
-        if ($RunOnce) { $cmd += ' -RunOnce -NoPrompt' }
-        elseif ($Undo) { $cmd += ' -Undo -NoPrompt' }
         Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', $cmd)
     } catch {
         Write-Error "Could not elevate. Launch an elevated PowerShell and re-run this command, or pass -NoElevate: $($_.Exception.Message)"
